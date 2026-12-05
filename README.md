@@ -97,7 +97,7 @@
 export JAVA_HOME=/path/to/jdk17
 export ANDROID_HOME=/path/to/android-sdk
 ./build.sh
-# 产物：flashpick-v1.0.0.apk
+# 产物：flashpick-v<versionName>.apk
 ```
 
 签名说明：本地没有签名密钥时会自动生成（`release.keystore` 与 `keystore-password.txt`，均已在 .gitignore 中排除）；官方发行版由作者自己的密钥签名。

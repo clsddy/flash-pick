@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="lomoho.flashpick"
-    android:versionCode="1"
-    android:versionName="1.0.0">
+    android:versionCode="2"
+    android:versionName="1.0.1">
 
     <uses-sdk
         android:minSdkVersion="26"
@@ -138,9 +138,10 @@
                 android:resource="@xml/widget_info_duo" />
         </receiver>
 
-        <!-- 长按添加小组件的成功回调（桌面确认钉住后系统回发） -->
+        <!-- 长按添加小组件的成功回调（桌面确认钉住后系统回发）；
+             仅由本应用 requestPinAppWidget 的显式 PendingIntent 触发，不需要对外导出 -->
         <receiver
             android:name="com.lomoho.quickpick.PinCallbackReceiver"
-            android:exported="true" />
+            android:exported="false" />
     </application>
 </manifest>

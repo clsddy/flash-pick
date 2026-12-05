@@ -1,0 +1,73 @@
+name: Release APK
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Restore signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::缺少 Actions secret KEYSTORE_BASE64，无法签名出包"
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > release.keystore
+          printf '%s\n' "$KEYSTORE_PASSWORD" > keystore-password.txt
+
+      - name: Build signed APK
+        run: |
+          chmod +x build.sh
+          ./build.sh
+
+      - name: Read versionName
+        id: version
+        run: |
+          VERSION=$(grep -o 'versionName="[^"]*"' app/AndroidManifest.xml | cut -d'"' -f2)
+          [ -n "$VERSION" ] || { echo "::error::无法从 AndroidManifest.xml 读取 versionName"; exit 1; }
+          echo "value=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Extract release notes
+        run: |
+          awk 'BEGIN { n = 0 } /^## v/ { n++ } n == 1 { print } n >= 2 { exit }' CHANGELOG.md > release-notes.md
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: flashpick-v${{ steps.version.outputs.value }}
+          path: flashpick-v${{ steps.version.outputs.value }}.apk
+          if-no-files-found: error
+
+      - name: Create draft release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
+          draft: true
+          body_path: release-notes.md
+          files: flashpick-v${{ steps.version.outputs.value }}.apk
+          fail_on_unmatched_files: true

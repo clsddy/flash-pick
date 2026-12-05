@@ -45,20 +45,32 @@ public final class Prefs {
         if (want.equals(sp(ctx).getString("icon_applied", ""))) {
             return;
         }
-        sp(ctx).edit().putString("icon_applied", want).apply();
         PackageManager pm = ctx.getPackageManager();
         String pkg = ctx.getPackageName();
         ComponentName classic = new ComponentName(pkg, pkg + ".IconClassic");
         ComponentName midnight = new ComponentName(pkg, pkg + ".IconMidnight");
         boolean useMidnight = "midnight".equals(want);
-        // 先启用新别名再停用旧的，避免瞬间无桌面图标；个别 ROM 抛异常也不能连累 App 本身
+        ComponentName target = useMidnight ? midnight : classic;
+        ComponentName legacy = useMidnight ? classic : midnight;
+        // 先启用新别名再停用旧的，避免瞬间无桌面图标；个别 ROM 抛异常也不能连累 App 本身。
+        // 两步都成功后才记录状态：中途失败就清掉记录，保证下次退后台一定会重试，
+        // 并尽量把旧别名恢复回去，避免两个别名同时启用留下双桌面图标。
         try {
-            pm.setComponentEnabledSetting(useMidnight ? midnight : classic,
+            pm.setComponentEnabledSetting(target,
                     PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP);
-            pm.setComponentEnabledSetting(useMidnight ? classic : midnight,
+            pm.setComponentEnabledSetting(legacy,
                     PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
+            sp(ctx).edit().putString("icon_applied", want).apply();
         } catch (Exception ignored) {
-            // 图标没跟上而已，下次退后台再对齐
+            sp(ctx).edit().remove("icon_applied").apply();
+            try {
+                pm.setComponentEnabledSetting(legacy,
+                        PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP);
+                pm.setComponentEnabledSetting(target,
+                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
+            } catch (Exception ignoredRollback) {
+                // 回滚也失败：状态未知，但 icon_applied 已清空，下次退后台会重新对齐
+            }
         }
     }
 }

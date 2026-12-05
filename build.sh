@@ -1,12 +1,23 @@
 #!/bin/bash
 set -e
-export JAVA_HOME=$HOME/jdk17
+# 管道中任一环节失败都算失败；下面的 dexdump/verify/随机密码已相应改成不提前退出管道的方式
+set -o pipefail
+# 本地优先用 ~/jdk17、~/android-sdk；CI 没有这两个目录时用 setup-java / setup-android 注入的环境
+[ -d "$HOME/jdk17" ] && export JAVA_HOME=$HOME/jdk17
+export JAVA_HOME=${JAVA_HOME:-$HOME/jdk17}
 export PATH=$JAVA_HOME/bin:$PATH
-BT=$HOME/android-sdk/build-tools/34.0.0
-AJ=$HOME/android-sdk/platforms/android-34/android.jar
+if [ -d "$HOME/android-sdk" ]; then
+  SDK=$HOME/android-sdk
+else
+  SDK=${ANDROID_HOME:-$HOME/android-sdk}
+fi
+BT=$SDK/build-tools/34.0.0
+AJ=$SDK/platforms/android-34/android.jar
 ROOT=$(cd "$(dirname "$0")" && pwd)
 APP=$ROOT/app
 B=$APP/build
+VERSION=$(grep -o 'versionName="[^"]*"' $APP/AndroidManifest.xml | cut -d'"' -f2)
+OUT=$ROOT/flashpick-v$VERSION.apk
 rm -rf $B && mkdir -p $B/compiled $B/gen $B/classes $B/dex
 
 echo "[1/6] aapt2 compile"
@@ -27,9 +38,11 @@ echo "[4/6] r8"
 cat $APP/r8-rules.txt > $B/r8-rules-full.txt
 echo "-printmapping $B/mapping.txt" >> $B/r8-rules-full.txt
 java -cp $BT/lib/d8.jar com.android.tools.r8.R8 --release --min-api 26 --lib $AJ --pg-conf $B/r8-rules-full.txt --output $B/dex $B/classes.jar
-# 出厂自检：dex 必须含入口 Activity，缺了直接判构建失败，不许出包
+# 出厂自检：dex 必须含入口 Activity，缺了直接判构建失败，不许出包。
+# 先把 dexdump 落盘再逐类 grep，避免 grep -q 提前退出管道触发 SIGPIPE（pipefail 下会误判失败）
+$BT/dexdump $B/dex/classes.dex > $B/dexdump.txt 2>/dev/null
 for C in MainActivity SettingsActivity AboutActivity JumpActivity WidgetDuo WidgetPddPick WidgetPddCode WidgetCnPick WidgetCnCode PinCallbackReceiver; do
-  $BT/dexdump $B/dex/classes.dex 2>/dev/null | grep -q "Lcom/lomoho/quickpick/$C;" || { echo "FATAL: dex missing $C"; exit 1; }
+  grep -q "Lcom/lomoho/quickpick/$C;" $B/dexdump.txt || { echo "FATAL: dex missing $C"; exit 1; }
 done
 
 echo "[5/6] pack + zipalign"
@@ -40,15 +53,17 @@ $BT/zipalign -f -p 4 $B/app-with-dex.apk $B/app-aligned.apk
 echo "[6/6] sign"
 KS=$ROOT/release.keystore
 if [ ! -f $KS ]; then
-  PASS=$(head -c 18 /dev/urandom | base64 | tr -d '/+=' | head -c 20)
+  # 用 cut 收尾而不是 head -c，避免下游提前退出导致上游 SIGPIPE（pipefail 下会中断构建）
+  PASS=$(head -c 18 /dev/urandom | base64 | tr -d '/+=' | cut -c1-20)
   echo "$PASS" > $ROOT/keystore-password.txt
   keytool -genkeypair -keystore $KS -alias flashpick -keyalg RSA -keysize 2048 -validity 10000 -storepass "$PASS" -keypass "$PASS" -dname "CN=lomoho, O=personal, C=CN" 2>/dev/null
 fi
 PASS=$(cat $ROOT/keystore-password.txt)
-OUT=$ROOT/flashpick-v1.0.0.apk
 $BT/apksigner sign --v1-signing-enabled false --ks $KS --ks-pass pass:"$PASS" --key-pass pass:"$PASS" --out $OUT $B/app-aligned.apk
-$BT/apksigner verify --print-certs $OUT | head -4
+# 先验证并落盘，失败时 set -e 直接中断，不会因为管道末尾 head 的 0 退出码被当成成功
+$BT/apksigner verify --print-certs $OUT > $B/verify.txt
+head -4 $B/verify.txt
 mkdir -p $ROOT/mappings
-cp $B/mapping.txt $ROOT/mappings/mapping-v$(grep -o 'versionName="[^"]*"' $APP/AndroidManifest.xml | cut -d'"' -f2).txt
+cp $B/mapping.txt $ROOT/mappings/mapping-v$VERSION.txt
 ls -la $OUT
 echo BUILD_OK

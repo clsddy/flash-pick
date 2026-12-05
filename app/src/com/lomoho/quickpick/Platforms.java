@@ -77,7 +77,9 @@ public final class Platforms {
                         "pinduoduo://com.xunmeng.pinduoduo/mdkd/package?tab=PACKAGE&entry_source=11"),
                 new Entry("pdd_code", "pdd", "拼多多", "身份码", "驿站身份码",
                         "拼多多身份码", "ID", false,
-                        "https://m.pinduoduo.net/mdkd/package?entry_source=18",
+                        // 拼多多没有可用的身份码网页兜底：不能复用取件列表地址，
+                        // 否则未装拼多多时点「身份码」会落到「取快递」页，宁可提示未安装
+                        null,
                         new String[]{PKG_PDD}, null,
                         "pinduoduo://com.xunmeng.pinduoduo/mdkd/package?tab=ID_CODE&entry_source=11")));
 
@@ -197,9 +199,18 @@ public final class Platforms {
         Toast.makeText(ctx, "未检测到" + e.platformName + " App", Toast.LENGTH_LONG).show();
     }
 
-    /** 入口的主 App 是否已装（首页「未安装」置灰态用，判定与跳转的原生段一致）。 */
+    /**
+     * 入口是否有可用的目标 App（首页「未安装」置灰态用）。
+     * 菜鸟入口可用淘宝内嵌页兜底，所以菜鸟或淘宝任一已装都算可用，
+     * 判定与实际点击时的兜底链保持一致。
+     */
     public static boolean installed(Context ctx, Entry e) {
-        return isInstalled(ctx, e.pkgs[0]);
+        for (String pkg : e.pkgs) {
+            if (isInstalled(ctx, pkg)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isInstalled(Context ctx, String pkg) {

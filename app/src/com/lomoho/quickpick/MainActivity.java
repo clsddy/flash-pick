@@ -298,7 +298,7 @@ public class MainActivity extends Activity {
     }
 
     /** 横置入口砖：白卡 24 圆角，图标块居中在上、名称与说明在下；主入口红渐变图标块，身份码类中性灰图标块。
-     *  主 App 未装时整砖置灰、说明改「未安装」（点击仍走兜底链，行为不变）。 */
+     *  无可用的目标 App 时整砖置灰、说明改「未安装」（菜鸟可由淘宝兜底，故菜鸟或淘宝任一已装即视为可用）。 */
     private LinearLayout entryTile(Platforms.Entry e) {
         boolean night = Ui.night(this);
         boolean off = !Platforms.installed(this, e);
